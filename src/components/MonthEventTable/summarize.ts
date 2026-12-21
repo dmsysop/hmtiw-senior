@@ -125,3 +125,11 @@ export const summarizeOnCallDay = (
     color: 'purple.400'
   }
 }
+
+// % FTE do relatório: horas apontadas no Jira ÷ horas batidas na Senior
+export const ftePercent = (jiraSeconds: number, seniorMinutes: number) =>
+  seniorMinutes > 0 ? Math.round((jiraSeconds / 60 / seniorMinutes) * 100) : 0
+
+export const fteGoal = 80
+export const fteColor = (percent: number) =>
+  percent < fteGoal ? 'red.500' : 'green.400'

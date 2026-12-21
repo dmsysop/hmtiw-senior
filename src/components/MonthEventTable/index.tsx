@@ -9,6 +9,7 @@ import {
   ModalContent,
   ModalHeader,
   ModalOverlay,
+  Progress,
   SimpleGrid,
   Stat,
   StatLabel,
@@ -24,6 +25,9 @@ import { DailyData } from '../../hooks/useSenior/types'
 import { MapPinIcon, PunchMap, isLocated } from '../PunchMap'
 import { OnCallShift } from '../../services/watchman'
 import {
+  fteColor,
+  fteGoal,
+  ftePercent,
   minutesPerHour,
   minutesToHoursAndMinutes,
   onCallWorkedMinutes,
@@ -35,6 +39,8 @@ export type MonthEventTableProps = {
   year: number
   month: number
   onCall?: OnCallShift[]
+  // segundos apontados no Jira por dia (índice = dia - 1)
+  jira?: number[]
 }
 
 const formatTime = (date: Date) =>
@@ -47,7 +53,8 @@ export const MonthEventTable = ({
   data,
   year,
   month,
-  onCall = []
+  onCall = [],
+  jira
 }: MonthEventTableProps) => {
   const [mapDay, setMapDay] = useState<DailyData | null>(null)
   const cardBg = useColorModeValue('white', 'gray.700')
@@ -100,6 +107,17 @@ export const MonthEventTable = ({
     onCall.reduce((total, { hours }) => total + hours, 0) * minutesPerHour
   const workedDays = days.filter(({ events }) => events.length > 0).length
 
+  const seniorMinutes = ({ hours, minutes }: DailyData['totalHours']) =>
+    Number(hours) * minutesPerHour + Number(minutes)
+  // mesma base do relatório: só dias fechados com batida na Senior
+  const jiraSecondsInWorkedDays = days.reduce(
+    (total, { day, totalHours }) =>
+      totalHours.open || seniorMinutes(totalHours) === 0
+        ? total
+        : total + (jira?.[day - 1] ?? 0),
+    0
+  )
+
   const stats = [
     {
       label: 'Trabalhado',
@@ -129,9 +147,43 @@ export const MonthEventTable = ({
         ]
       : [])
   ]
+  const monthFte = ftePercent(jiraSecondsInWorkedDays, workedMinutes)
 
   return (
     <VStack width="full" spacing="3">
+      {jira && (
+        <Box
+          width="full"
+          bg={cardBg}
+          borderWidth="2px"
+          borderColor={fteColor(monthFte)}
+          borderRadius="xl"
+          padding="4"
+        >
+          <Flex alignItems="baseline" justifyContent="space-between">
+            <Text color={mutedColor} fontWeight="medium">
+              FTE do mês
+            </Text>
+            <Text fontSize="5xl" fontWeight="bold" color={fteColor(monthFte)}>
+              {monthFte}%
+            </Text>
+          </Flex>
+          <Progress
+            value={Math.min(monthFte, 100)}
+            colorScheme={scheme(fteColor(monthFte))}
+            borderRadius="full"
+            size="sm"
+            marginY="2"
+          />
+          <Text fontSize="sm" color={mutedColor}>
+            Jira{' '}
+            {minutesToHoursAndMinutes(Math.floor(jiraSecondsInWorkedDays / 60))}{' '}
+            de {minutesToHoursAndMinutes(workedMinutes)} na Senior · meta{' '}
+            {fteGoal}%
+          </Text>
+        </Box>
+      )}
+
       <SimpleGrid
         columns={{ base: 3, md: stats.length }}
         spacing="3"
@@ -166,6 +218,11 @@ export const MonthEventTable = ({
         const date = new Date(year, month, day)
         const isToday = isCurrentMonth && day === today.getDate()
         const empty = events.length === 0
+        const jiraSeconds = jira?.[day - 1] ?? 0
+        const dayFte = ftePercent(
+          jiraSeconds,
+          seniorMinutes(dailyData.totalHours)
+        )
 
         return (
           <Flex
@@ -233,6 +290,19 @@ export const MonthEventTable = ({
                   <Badge colorScheme={scheme(summary.color)}>
                     {summary.differenceLabel}
                   </Badge>
+                )}
+                {jira && !open && (
+                  <Text fontSize="xs" color={mutedColor}>
+                    <Badge
+                      colorScheme={scheme(fteColor(dayFte))}
+                      variant="solid"
+                      marginRight="1"
+                    >
+                      FTE {dayFte}%
+                    </Badge>
+                    Jira{' '}
+                    {minutesToHoursAndMinutes(Math.floor(jiraSeconds / 60))}
+                  </Text>
                 )}
               </VStack>
             )}

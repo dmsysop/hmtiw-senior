@@ -2,10 +2,16 @@ import Cookie from 'js-cookie'
 const tokenLocalKey = 'token-senior'
 
 export const watchmanTokenKey = 'token-watchman'
+export const atlassianAuthKey = 'token-atlassian'
+export const atlassianAccountKey = 'atlassian-account'
 
-export const setTokenCookie = (token: string, key = tokenLocalKey) => {
+export const setTokenCookie = (
+  token: string,
+  key = tokenLocalKey,
+  expires = 1 // dias
+) => {
   Cookie.set(key, token, {
-    expires: 1,
+    expires,
     secure: location.protocol === 'https:',
     sameSite: 'strict'
   })

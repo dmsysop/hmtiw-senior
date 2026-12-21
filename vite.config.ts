@@ -9,6 +9,11 @@ export default defineConfig({
         target: 'https://watchman-gazintech.azurewebsites.net',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/watchman/, '')
+      },
+      '/atlassian': {
+        target: 'https://gazinlabs.atlassian.net',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/atlassian/, '')
       }
     }
   },

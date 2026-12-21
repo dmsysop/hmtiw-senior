@@ -5,6 +5,8 @@ import {
   Heading,
   IconButton,
   Input,
+  Link,
+  Stack,
   Text,
   VStack
 } from '@chakra-ui/react'
@@ -14,6 +16,13 @@ import { useSeniorContext } from '../hooks/useSenior'
 import { useNotify } from '../hooks/useNotify'
 import { OnCallShift, onCallShifts, watchmanLogin } from '../services/watchman'
 import {
+  atlassianAccountId,
+  basicAuth,
+  jiraSecondsByDay
+} from '../services/jira'
+import {
+  atlassianAccountKey,
+  atlassianAuthKey,
   getTokenCookie,
   removeTokenCookie,
   setTokenCookie,
@@ -32,6 +41,58 @@ export const History = () => {
     getTokenCookie(watchmanTokenKey) ?? ''
   )
   const [signingIn, setSigningIn] = useState(false)
+
+  const [jira, setJira] = useState<number[]>()
+  const [jiraAuth, setJiraAuth] = useState(
+    getTokenCookie(atlassianAuthKey) ?? ''
+  )
+  const [accountId, setAccountId] = useState(
+    getTokenCookie(atlassianAccountKey) ?? ''
+  )
+  const [linking, setLinking] = useState(false)
+  const jiraLinked = Boolean(jiraAuth && accountId)
+
+  const unlinkJira = () => {
+    removeTokenCookie(atlassianAuthKey)
+    removeTokenCookie(atlassianAccountKey)
+    setJiraAuth('')
+    setAccountId('')
+  }
+
+  useEffect(() => {
+    let stale = false
+    setJira(undefined)
+    if (!jiraLinked) return
+
+    jiraSecondsByDay(jiraAuth, accountId, year, month).then((result) => {
+      if (stale) return
+      if (result) return setJira(result)
+      unlinkJira()
+    })
+    return () => {
+      stale = true
+    }
+  }, [jiraAuth, accountId, year, month])
+
+  const linkJira: React.FormEventHandler<HTMLFormElement> = async (event) => {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+
+    setLinking(true)
+    const auth = basicAuth(
+      String(form.get('email')),
+      String(form.get('atlassianToken'))
+    )
+    const id = await atlassianAccountId(auth)
+    setLinking(false)
+
+    if (!id) return authenticationError()
+    setTokenCookie(id, atlassianAccountKey, 365)
+    // API token da Atlassian vale até 1 ano; se for revogado, o 401 desvincula
+    setTokenCookie(auth, atlassianAuthKey, 365)
+    setAccountId(id)
+    setJiraAuth(auth)
+  }
 
   useEffect(() => {
     let stale = false
@@ -110,12 +171,21 @@ export const History = () => {
         />
       </HStack>
 
-      <MonthEventTable
-        year={year}
-        month={month}
-        data={monthlyReport[month]}
-        onCall={shifts}
-      />
+      {watchmanToken && (
+        <HStack fontSize="sm" color="gray.500">
+          <Text>Watchman conectado</Text>
+          <Button
+            size="xs"
+            variant="link"
+            onClick={() => {
+              removeTokenCookie(watchmanTokenKey)
+              setWatchmanToken('')
+            }}
+          >
+            Sair
+          </Button>
+        </HStack>
+      )}
 
       {!watchmanToken && (
         <form onSubmit={signInWatchman} style={{ width: '100%' }}>
@@ -152,6 +222,60 @@ export const History = () => {
           </VStack>
         </form>
       )}
+
+      {jiraLinked && (
+        <HStack fontSize="sm" color="gray.500">
+          <Text>Jira vinculado</Text>
+          <Button size="xs" variant="link" onClick={unlinkJira}>
+            Desvincular
+          </Button>
+        </HStack>
+      )}
+
+      {!jiraLinked && (
+        <form onSubmit={linkJira} style={{ width: '100%' }}>
+          <VStack width="full" spacing="2">
+            <Text fontSize="sm" color="gray.500" textAlign="center">
+              Vincule a Atlassian para comparar com o Jira e calcular o FTE (
+              <Link
+                href="https://id.atlassian.com/manage-profile/security/api-tokens"
+                isExternal
+              >
+                gerar API token
+              </Link>
+              )
+            </Text>
+            <Stack width="full" direction={{ base: 'column', md: 'row' }}>
+              <Input
+                name="email"
+                type="email"
+                size="sm"
+                placeholder="E-mail Atlassian"
+                autoComplete="username"
+                isRequired
+              />
+              <Input
+                name="atlassianToken"
+                type="password"
+                size="sm"
+                placeholder="API token Atlassian"
+                isRequired
+              />
+              <Button type="submit" size="sm" paddingX="6" isLoading={linking}>
+                Vincular
+              </Button>
+            </Stack>
+          </VStack>
+        </form>
+      )}
+
+      <MonthEventTable
+        year={year}
+        month={month}
+        data={monthlyReport[month]}
+        onCall={shifts}
+        jira={jira}
+      />
     </VStack>
   )
 }

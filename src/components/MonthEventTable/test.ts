@@ -1,5 +1,8 @@
 import { parseWatchmanDate } from '../../services/watchman'
+import { secondsByDay } from '../../services/jira'
 import {
+  fteColor,
+  ftePercent,
   onCallWorkedMinutes,
   summarizeDay,
   summarizeOnCallDay
@@ -120,5 +123,60 @@ describe('sobreaviso', () => {
       differenceMinutes: 60,
       receivedMinutes: 120
     })
+  })
+})
+
+describe('FTE', () => {
+  const seconds = (h: number, m: number, s = 0) => h * 3600 + m * 60 + s
+
+  // valores do relatório de dezembro/2026
+  it('bate com o relatório Jira × Senior', () => {
+    expect(ftePercent(seconds(7, 2, 22), 8 * 60 + 44)).toBe(81)
+    expect(ftePercent(seconds(8, 49, 20), 6 * 60 + 54)).toBe(128)
+    expect(ftePercent(seconds(4, 18, 30), 60 + 45)).toBe(246)
+    expect(ftePercent(seconds(85, 12, 21), 111 * 60 + 4)).toBe(77)
+  })
+
+  it('sem horas na Senior não divide por zero', () => {
+    expect(ftePercent(seconds(2, 0), 0)).toBe(0)
+  })
+
+  it('soma os worklogs por dia só da conta vinculada', () => {
+    const days = secondsByDay(
+      [
+        {
+          started: '2026-12-14T09:00:00.000-0300',
+          timeSpentSeconds: 3600,
+          author: { accountId: 'me' }
+        },
+        {
+          started: '2026-12-14T14:00:00.000-0300',
+          timeSpentSeconds: 1800,
+          author: { accountId: 'me' }
+        },
+        {
+          started: '2026-12-14T10:00:00.000-0300',
+          timeSpentSeconds: 999,
+          author: { accountId: 'other' }
+        },
+        {
+          started: '2026-11-30T10:00:00.000-0300',
+          timeSpentSeconds: 999,
+          author: { accountId: 'me' }
+        }
+      ],
+      'me',
+      2026,
+      11
+    )
+    expect(days[13]).toBe(5400)
+    expect(days.reduce((a, b) => a + b)).toBe(5400)
+  })
+})
+
+describe('cor do FTE', () => {
+  it('abaixo de 80% fica vermelho', () => {
+    expect(fteColor(79)).toBe('red.500')
+    expect(fteColor(80)).toBe('green.400')
   })
 })
