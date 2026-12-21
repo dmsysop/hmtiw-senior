@@ -5,6 +5,10 @@
             "dest": "https://watchman-gazintech.azurewebsites.net/$1"
         },
         {
+            "src": "/atlassian/(.*)",
+            "dest": "https://gazinlabs.atlassian.net/$1"
+        },
+        {
             "src": "/[^.]+",
             "dest": "/",
             "status": 200
