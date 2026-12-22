@@ -16,9 +16,10 @@ import { useSeniorContext } from '../hooks/useSenior'
 import { useNotify } from '../hooks/useNotify'
 import { OnCallShift, onCallShifts, watchmanLogin } from '../services/watchman'
 import {
+  JiraWorklog,
   atlassianAccountId,
   basicAuth,
-  jiraSecondsByDay
+  jiraWorklogsByDay
 } from '../services/jira'
 import {
   atlassianAccountKey,
@@ -42,7 +43,7 @@ export const History = () => {
   )
   const [signingIn, setSigningIn] = useState(false)
 
-  const [jira, setJira] = useState<number[]>()
+  const [jira, setJira] = useState<JiraWorklog[][]>()
   const [jiraAuth, setJiraAuth] = useState(
     getTokenCookie(atlassianAuthKey) ?? ''
   )
@@ -64,7 +65,7 @@ export const History = () => {
     setJira(undefined)
     if (!jiraLinked) return
 
-    jiraSecondsByDay(jiraAuth, accountId, year, month).then((result) => {
+    jiraWorklogsByDay(jiraAuth, accountId, year, month).then((result) => {
       if (stale) return
       if (result) return setJira(result)
       unlinkJira()

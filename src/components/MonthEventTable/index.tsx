@@ -24,6 +24,8 @@ import { useState } from 'react'
 import { DailyData } from '../../hooks/useSenior/types'
 import { MapPinIcon, PunchMap, isLocated } from '../PunchMap'
 import { OnCallShift } from '../../services/watchman'
+import { JiraWorklog, totalSeconds } from '../../services/jira'
+import { JiraTimeline } from './JiraTimeline'
 import {
   fteColor,
   fteGoal,
@@ -39,8 +41,8 @@ export type MonthEventTableProps = {
   year: number
   month: number
   onCall?: OnCallShift[]
-  // segundos apontados no Jira por dia (índice = dia - 1)
-  jira?: number[]
+  // apontamentos do Jira por dia (índice = dia - 1)
+  jira?: JiraWorklog[][]
 }
 
 const formatTime = (date: Date) =>
@@ -57,6 +59,8 @@ export const MonthEventTable = ({
   jira
 }: MonthEventTableProps) => {
   const [mapDay, setMapDay] = useState<DailyData | null>(null)
+  const [jiraDay, setJiraDay] = useState<number | null>(null)
+  const jiraDayWorklogs = jiraDay === null ? [] : jira?.[jiraDay - 1] ?? []
   const cardBg = useColorModeValue('white', 'gray.700')
   const borderColor = useColorModeValue('gray.200', 'gray.600')
   const mutedColor = useColorModeValue('gray.500', 'gray.400')
@@ -89,6 +93,7 @@ export const MonthEventTable = ({
       )
     }))
     .reverse()
+  const jiraDayData = days.find(({ day }) => day === jiraDay)
 
   const balanceMinutes = days.reduce(
     (total, { summary }) => total + summary.differenceMinutes,
@@ -114,7 +119,7 @@ export const MonthEventTable = ({
     (total, { day, totalHours }) =>
       totalHours.open || seniorMinutes(totalHours) === 0
         ? total
-        : total + (jira?.[day - 1] ?? 0),
+        : total + totalSeconds(jira?.[day - 1]),
     0
   )
 
@@ -218,7 +223,9 @@ export const MonthEventTable = ({
         const date = new Date(year, month, day)
         const isToday = isCurrentMonth && day === today.getDate()
         const empty = events.length === 0
-        const jiraSeconds = jira?.[day - 1] ?? 0
+        const jiraSeconds = totalSeconds(jira?.[day - 1])
+        // clicar no dia abre os apontamentos do Jira
+        const openJira = jiraSeconds > 0 ? () => setJiraDay(day) : undefined
         const dayFte = ftePercent(
           jiraSeconds,
           seniorMinutes(dailyData.totalHours)
@@ -237,6 +244,16 @@ export const MonthEventTable = ({
             paddingX="3"
             paddingY={empty ? '1' : '3'}
             opacity={empty ? 0.6 : 1}
+            {...(openJira && {
+              role: 'button',
+              tabIndex: 0,
+              cursor: 'pointer',
+              title: 'Ver apontamentos do Jira',
+              _hover: { borderColor: 'blue.400' },
+              onClick: openJira,
+              onKeyDown: (event: React.KeyboardEvent) =>
+                ['Enter', ' '].includes(event.key) && openJira()
+            })}
           >
             <VStack spacing="0" minW="10">
               <Text
@@ -315,7 +332,10 @@ export const MonthEventTable = ({
                 variant="ghost"
                 colorScheme="green"
                 icon={<MapPinIcon />}
-                onClick={() => setMapDay(dailyData)}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  setMapDay(dailyData)
+                }}
               />
             )}
           </Flex>
@@ -341,6 +361,57 @@ export const MonthEventTable = ({
           <ModalCloseButton />
           <ModalBody paddingBottom="6">
             {mapDay && <PunchMap key={mapDay.day} events={mapDay.events} />}
+          </ModalBody>
+        </ModalContent>
+      </Modal>
+
+      <Modal
+        isOpen={jiraDay !== null}
+        onClose={() => setJiraDay(null)}
+        size="xl"
+        isCentered
+        scrollBehavior="inside"
+      >
+        <ModalOverlay backdropFilter="blur(2px)" />
+        <ModalContent marginX="4">
+          <ModalHeader>
+            <Text textTransform="capitalize">
+              {jiraDay &&
+                new Date(year, month, jiraDay).toLocaleDateString('pt-BR', {
+                  weekday: 'long',
+                  day: 'numeric',
+                  month: 'long'
+                })}
+            </Text>
+            {jiraDayData && (
+              <Text fontSize="sm" fontWeight="normal" color={mutedColor}>
+                Senior {jiraDayData.totalHours.hours}:
+                {jiraDayData.totalHours.minutes} · Jira{' '}
+                {minutesToHoursAndMinutes(
+                  Math.floor(totalSeconds(jiraDayWorklogs) / 60)
+                )}{' '}
+                · FTE{' '}
+                {ftePercent(
+                  totalSeconds(jiraDayWorklogs),
+                  seniorMinutes(jiraDayData.totalHours)
+                )}
+                %
+              </Text>
+            )}
+          </ModalHeader>
+          <ModalCloseButton />
+          <ModalBody paddingBottom="6">
+            {jiraDayData && (
+              <JiraTimeline
+                punches={jiraDayData.events.map(({ date }) => date)}
+                worklogs={jiraDayWorklogs}
+                openUntil={
+                  isCurrentMonth && jiraDayData.day === today.getDate()
+                    ? today
+                    : undefined
+                }
+              />
+            )}
           </ModalBody>
         </ModalContent>
       </Modal>

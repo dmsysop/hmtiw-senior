@@ -1,6 +1,7 @@
 import { parseWatchmanDate } from '../../services/watchman'
-import { secondsByDay } from '../../services/jira'
+import { totalSeconds, worklogsByDay } from '../../services/jira'
 import {
+  fitWorklogs,
   fteColor,
   ftePercent,
   onCallWorkedMinutes,
@@ -141,36 +142,30 @@ describe('FTE', () => {
     expect(ftePercent(seconds(2, 0), 0)).toBe(0)
   })
 
-  it('soma os worklogs por dia só da conta vinculada', () => {
-    const days = secondsByDay(
+  it('agrupa os worklogs por dia, só da conta vinculada', () => {
+    const log = (started: string, seconds: number, accountId = 'me') => ({
+      key: 'GT-1',
+      summary: 'Tarefa',
+      started,
+      timeSpentSeconds: seconds,
+      author: { accountId }
+    })
+    const days = worklogsByDay(
       [
-        {
-          started: '2026-12-14T09:00:00.000-0300',
-          timeSpentSeconds: 3600,
-          author: { accountId: 'me' }
-        },
-        {
-          started: '2026-12-14T14:00:00.000-0300',
-          timeSpentSeconds: 1800,
-          author: { accountId: 'me' }
-        },
-        {
-          started: '2026-12-14T10:00:00.000-0300',
-          timeSpentSeconds: 999,
-          author: { accountId: 'other' }
-        },
-        {
-          started: '2026-11-30T10:00:00.000-0300',
-          timeSpentSeconds: 999,
-          author: { accountId: 'me' }
-        }
+        log('2026-12-14T14:00:00.000-0300', 1800),
+        log('2026-12-14T09:00:00.000-0300', 3600),
+        log('2026-12-14T10:00:00.000-0300', 999, 'other'),
+        log('2026-11-30T10:00:00.000-0300', 999)
       ],
       'me',
       2026,
       11
     )
-    expect(days[13]).toBe(5400)
-    expect(days.reduce((a, b) => a + b)).toBe(5400)
+
+    expect(totalSeconds(days[13])).toBe(5400)
+    expect(days.flat()).toHaveLength(2)
+    // em ordem de início, para a lista do dia
+    expect(days[13].map(({ seconds }) => seconds)).toEqual([3600, 1800])
   })
 })
 
@@ -178,5 +173,61 @@ describe('cor do FTE', () => {
   it('abaixo de 80% fica vermelho', () => {
     expect(fteColor(79)).toBe('red.500')
     expect(fteColor(80)).toBe('green.400')
+  })
+})
+
+describe('fitWorklogs', () => {
+  const at = (day: number, hours: number, minutes = 0) =>
+    new Date(2026, 11, day, hours, minutes)
+  const log = (key: string, started: Date, minutes: number) => ({
+    key,
+    started,
+    seconds: minutes * 60
+  })
+
+  // dia 10: 09:20-12:07, 13:24-17:31, 22:16-01:08
+  const punches = [
+    at(10, 9, 20),
+    at(10, 12, 7),
+    at(10, 13, 24),
+    at(10, 17, 31),
+    at(10, 22, 16),
+    at(11, 1, 8)
+  ]
+
+  it('mostra quanto de cada intervalo batido cada apontamento consome', () => {
+    const gt1 = log('GT-1', at(10, 9, 30), 90)
+    const gt2 = log('GT-2', at(10, 11, 30), 60) // passa do almoço: 23 min fora
+    const gt3 = log('GT-3', at(10, 23), 60) // depois da meia-noite batida
+    const { intervals, outside } = fitWorklogs(punches, [gt1, gt2, gt3])
+
+    expect(intervals).toHaveLength(3)
+    expect(intervals[0].items.map(({ seconds }) => seconds / 60)).toEqual([
+      90, 37
+    ])
+    expect(intervals[0].freeSeconds / 60).toBe(167 - 127)
+    expect(intervals[1].items).toHaveLength(0)
+    expect(intervals[1].freeSeconds / 60).toBe(4 * 60 + 7)
+    expect(intervals[2].items[0].seconds / 60).toBe(60)
+    expect(outside).toEqual([{ worklog: gt2, seconds: 23 * 60 }])
+  })
+
+  it('apontamentos sobrepostos não contam o mesmo tempo duas vezes como coberto', () => {
+    const { intervals } = fitWorklogs(
+      [at(1, 8), at(1, 12)],
+      [log('A', at(1, 8), 120), log('B', at(1, 9), 120)]
+    )
+
+    expect(intervals[0].freeSeconds / 60).toBe(60)
+  })
+
+  it('entrada sem saída só conta com openUntil (dia em andamento)', () => {
+    const open = [at(1, 8)]
+    const worklogs = [log('A', at(1, 8), 60)]
+
+    expect(fitWorklogs(open, worklogs).intervals).toHaveLength(0)
+    expect(
+      fitWorklogs(open, worklogs, at(1, 10)).intervals[0].freeSeconds / 60
+    ).toBe(60)
   })
 })

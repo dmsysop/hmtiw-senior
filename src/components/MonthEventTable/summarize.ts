@@ -133,3 +133,80 @@ export const ftePercent = (jiraSeconds: number, seniorMinutes: number) =>
 export const fteGoal = 80
 export const fteColor = (percent: number) =>
   percent < fteGoal ? 'red.500' : 'green.400'
+
+type Worklog = { started: Date; seconds: number }
+
+export type FittedWorklog<W extends Worklog> = {
+  worklog: W
+  start: Date
+  end: Date
+  seconds: number
+}
+
+// encaixa os apontamentos do Jira nos intervalos batidos na Senior (pares entrada/saída):
+// quanto de cada intervalo cada apontamento consome, quanto do intervalo ficou sem
+// apontamento e o que foi apontado fora do horário batido.
+// openUntil fecha a última entrada sem saída (dia em andamento); sem ele, ela é ignorada.
+export const fitWorklogs = <W extends Worklog>(
+  punches: Date[],
+  worklogs: W[],
+  openUntil?: Date
+) => {
+  const bounds =
+    punches.length % 2 === 0
+      ? punches
+      : openUntil
+      ? [...punches, openUntil]
+      : punches.slice(0, -1)
+  const fittedSeconds = new Map<W, number>()
+  const intervals = []
+
+  for (let i = 0; i + 1 < bounds.length; i += 2) {
+    const start = bounds[i].getTime()
+    const end = bounds[i + 1].getTime()
+    const items: FittedWorklog<W>[] = []
+
+    worklogs.forEach((worklog) => {
+      const from = Math.max(worklog.started.getTime(), start)
+      const to = Math.min(
+        worklog.started.getTime() + worklog.seconds * 1000,
+        end
+      )
+      if (to <= from) return
+
+      const seconds = Math.round((to - from) / 1000)
+      items.push({ worklog, start: new Date(from), end: new Date(to), seconds })
+      fittedSeconds.set(worklog, (fittedSeconds.get(worklog) ?? 0) + seconds)
+    })
+
+    // apontamentos podem se sobrepor: o coberto é a união dos trechos
+    let covered = 0
+    let coveredUntil = start
+    ;[...items]
+      .sort((a, b) => a.start.getTime() - b.start.getTime())
+      .forEach(({ start: from, end: to }) => {
+        covered += Math.max(
+          0,
+          to.getTime() - Math.max(from.getTime(), coveredUntil)
+        )
+        coveredUntil = Math.max(coveredUntil, to.getTime())
+      })
+
+    intervals.push({
+      start: bounds[i],
+      end: bounds[i + 1],
+      seconds: Math.round((end - start) / 1000),
+      items,
+      freeSeconds: Math.round((end - start - covered) / 1000)
+    })
+  }
+
+  const outside = worklogs
+    .map((worklog) => ({
+      worklog,
+      seconds: worklog.seconds - (fittedSeconds.get(worklog) ?? 0)
+    }))
+    .filter(({ seconds }) => seconds >= 60)
+
+  return { intervals, outside }
+}
